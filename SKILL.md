@@ -11,16 +11,23 @@ allowed-tools: Bash(*), Read, Write, Edit, WebSearch, WebFetch
 
 ## Output Location
 
-All outputs go to `{pdf_dir}/ref_validation/` — created next to the PDF.
+**All outputs go next to the PDF**, in a `ref_validation/` subdirectory derived from the PDF's own absolute path. **Never write results to `/tmp`, the cwd, or the skill directory.** The only exception is if the user explicitly names a different output directory.
+
+Compute it once, deterministically, and reuse it everywhere:
+```bash
+PDF_FILE="$(cd "$(dirname "<input_pdf>")" && pwd)/$(basename "<input_pdf>")"  # absolute path
+OUTDIR="$(dirname "$PDF_FILE")/ref_validation"
+```
+
+So for `/papers/foo.pdf` → outputs land in `/papers/ref_validation/`. With `{name}` = the PDF stem (`foo`):
 
 | File | Purpose |
 |------|---------|
-| `{name}_refs_text.txt` | Raw references section text (Phase 1) |
-| `{name}_meta.json` | PDF metadata |
-| `{name}_results.json` | Validation results accumulator (Phase 2) |
-| `{name}_VALIDATION_REPORT.md` | Final report |
-
-If the user specifies a different output directory, use that instead.
+| `$OUTDIR/{name}_refs_text.txt` | Raw references section text (Phase 1) |
+| `$OUTDIR/{name}_meta.json` | PDF metadata (Phase 1) |
+| `$OUTDIR/{name}_extracted_refs.json` | Structured reference list (Phase 1.2) |
+| `$OUTDIR/{name}_results.json` | Validation results accumulator (Phase 2) |
+| `$OUTDIR/{name}_VALIDATION_REPORT.md` | Final report (Phase 2.4) |
 
 ---
 
@@ -43,12 +50,16 @@ The other two integrity checks are **always on** because they are cheap and low-
 ### 1.1 Extract references section from PDF
 
 ```bash
-OUTDIR="{pdf_dir}/ref_validation"
+# Bundled scripts live next to this SKILL.md. Set SKILL_DIR to that absolute folder
+# so the skill works wherever it is installed (e.g. ~/.claude/skills/reference-validation/).
+SKILL_DIR="<absolute path of the directory containing this SKILL.md>"
+
+# PDF_FILE and OUTDIR are the absolute paths computed in "Output Location" above.
 mkdir -p "$OUTDIR"
-python3 reference_validation_skill/run_pipeline.py "$PDF_FILE" -o "$OUTDIR"
+python3 "$SKILL_DIR/run_pipeline.py" "$PDF_FILE" -o "$OUTDIR"
 ```
 
-Requirements: `pip install pymupdf`. No API keys needed.
+Requirements: `pip install pymupdf` (or `pip install -r "$SKILL_DIR/requirements.txt"`). No API keys needed. (`run_pipeline.py` writes only inside `-o`, so passing the PDF-derived `$OUTDIR` keeps everything next to the PDF.)
 
 ### 1.2 Parse structured references from text
 
@@ -78,7 +89,9 @@ Rules:
 
 Read `$OUTDIR/{name}_extracted_refs.json`.
 
-### 2.2 For EACH reference, do TWO checks:
+### 2.2 For EACH reference, run these checks:
+
+Two core checks (**Existence** + **Topic Relevance**) plus the integrity checks (1b/1c, and 1d if enabled):
 
 **Check 1 — Existence**: `WebSearch "{title}" {first_author_last_name} {venue} {date}`
 
@@ -153,7 +166,7 @@ After each reference (incrementally), write/update `$OUTDIR/{name}_results.json`
 ### 2.4 Generate report
 
 ```bash
-python3 reference_validation_skill/tools/report_generator.py \
+python3 "$SKILL_DIR/tools/report_generator.py" \
     "$OUTDIR/{name}_results.json" \
     --output "$OUTDIR/{name}_VALIDATION_REPORT.md"
 ```

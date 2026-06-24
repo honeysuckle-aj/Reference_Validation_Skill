@@ -7,18 +7,25 @@
 | 依赖 | 用途 | 安装 |
 |------|------|------|
 | `pymupdf` | PDF 文本提取 | `pip install pymupdf` |
-| Claude Code | WebSearch 逐条验证 | — |
+| Claude Code | WebSearch 逐条验证 + WebFetch 核对（arXiv ID / 可选 URL） | — |
 
 无其他外部 API 依赖（不需要 DeepSeek / OpenAI key）。
 
 ## 安装
 
+把整个 `reference-validation/` 文件夹放进 Claude Code 的 skills 目录即可：
+
 ```bash
-# 唯一需要安装的 Python 包
-pip install pymupdf
+# 用户级（所有项目可用）
+cp -r reference-validation ~/.claude/skills/
+# 或项目级（仅当前项目）
+cp -r reference-validation .claude/skills/
+
+# 安装唯一的 Python 依赖
+pip install -r ~/.claude/skills/reference-validation/requirements.txt   # 即 pymupdf
 ```
 
-将 `reference_validation_skill/` 放在项目目录下即可，Claude Code 通过 `/reference-validation` 调用。
+文件夹名 `reference-validation` 与 SKILL.md 的 `name` 一致；安装后 Claude Code 通过 `/reference-validation` 调用。
 
 ## 主要流程
 
@@ -47,8 +54,8 @@ Phase 2 (Claude + Python)
 # 通过 Claude Code skill 调用
 /reference-validation path/to/paper.pdf
 
-# 或手动运行 Phase 1
-python reference_validation_skill/run_pipeline.py paper.pdf -o ref_validation/
+# 或手动运行 Phase 1（从 skill 目录内）
+python run_pipeline.py paper.pdf -o /path/to/paper_dir/ref_validation/
 ```
 
 ## 输出
@@ -68,27 +75,38 @@ paper_dir/
 
 ## 报告示例
 
+报告由 `report_generator.py` 输出，全部使用 Markdown 表格：
+
 ```markdown
 ## 📊 Summary
 
+### Existence Verification
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ REAL | 65 | 100.0% |
-| ❌ HALLUCINATION | 0 | 0.0% |
+| ✅ REAL | 64 | 98.5% |
+| ❌ HALLUCINATION | 1 | 1.5% |
 | **Total** | **65** | **100%** |
 
+### ⚠️ Metadata Integrity Flags
+- 🔴 **1** reference(s): arXiv ID resolves to a DIFFERENT paper (wrong ID).
+- 🔴 **1** reference(s): cited venue conflicts with search results.
+
 ### ✅ Reference #1 — REAL | 🎯 Directly Relevant
-- **Title**: Document restoration using 3d shape...
-- **Authors**: Brown M., Seales W.
-- **Evidence**: https://doi.org/10.1109/ICCV.2001.937649
+| Field | Detail |
+|-------|--------|
+| **Title** | Document restoration using 3d shape... |
+| **Authors** | Brown M., Seales W. |
+| **arXiv ID Check** | ✅ ID resolves, title matches |
+| **Venue Check** | ✅ Matches search results |
 ```
 
 ## 文件结构
 
 ```
-reference_validation_skill/
+reference-validation/
+├── SKILL.md                      # Claude Code skill 指令（入口，含 frontmatter）
 ├── README.md                     # 本文件
-├── SKILL.md                      # Claude Code skill 指令
+├── requirements.txt              # Python 依赖（pymupdf）
 ├── run_pipeline.py               # Phase 1: PDF 文本提取
 └── tools/
     ├── pdf_extractor.py          # PyMuPDF 封装（文本提取 + 参考文献定位）
